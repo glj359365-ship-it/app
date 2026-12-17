@@ -1,0 +1,35 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          mkdir src
+          unzip -q *.zip -d src
+
+      - name: Build
+        run: |
+          cd src
+          WS=$(find . -name "*.xcworkspace" -not -path "*/xcodeproj/*" -not -path "*/Pods/*" | head -1)
+          PROJ=$(find . -name "*.xcodeproj" -not -path "*/Pods/*" | head -1)
+          if [ -n "$WS" ]; then TARGET="-workspace $WS"; else TARGET="-project $PROJ"; fi
+          SCHEME=$(xcodebuild $TARGET -list -json | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('workspace') or d['project'])['schemes'][0])")
+          echo "Building scheme: $SCHEME"
+          xcodebuild $TARGET -scheme "$SCHEME" -configuration Release -sdk iphoneos -derivedDataPath ../build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -qr app.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-ipa
+          path: app.ipa
